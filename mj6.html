@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>麻雀収支アナリティクス</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root { --primary: #2c3e50; --accent: #3498db; --success: #27ae60; --danger: #e74c3c; --bg: #f4f7f6; }
+        body { font-family: sans-serif; background: var(--bg); padding: 15px; color: #333; }
+        .container { max-width: 850px; margin: auto; background: white; padding: 20px; border-radius: 15px; box-shadow: 0 5px 20px rgba(0,0,0,0.1); }
+        
+        .view-selector { display: flex; justify-content: center; gap: 5px; margin-bottom: 20px; background: #eee; padding: 5px; border-radius: 10px; }
+        .view-selector button { flex: 1; border: none; padding: 10px; border-radius: 8px; cursor: pointer; background: transparent; font-weight: bold; transition: 0.2s; }
+        .view-selector button.active { background: white; color: var(--accent); box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
+
+        .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 15px; }
+        .stat-card { background: #fff; border: 1px solid #eee; padding: 15px; border-radius: 12px; text-align: center; }
+        .stat-label { font-size: 0.8rem; color: #7f8c8d; }
+        .stat-value { font-size: 1.2rem; font-weight: bold; }
+
+        /* CSVボタンのスタイル */
+        .action-area { display: flex; justify-content: flex-end; margin-bottom: 20px; }
+        .csv-btn { background: #fff; border: 1px solid var(--success); color: var(--success); padding: 8px 15px; border-radius: 8px; cursor: pointer; font-size: 0.8rem; font-weight: bold; display: flex; align-items: center; gap: 5px; }
+        .csv-btn:hover { background: var(--success); color: white; }
+
+        form { background: #f9f9f9; padding: 20px; border-radius: 12px; margin-bottom: 30px; border: 1px solid #ddd; }
+        .form-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 10px; }
+        .rank-inputs { display: flex; gap: 5px; background: white; padding: 10px; border-radius: 8px; border: 1px solid #ccc; margin: 10px 0; }
+        .rank-box { flex: 1; text-align: center; }
+        .rank-box input { width: 75%; text-align: center; padding: 8px; font-size: 1rem; }
+        .save-btn { width: 100%; background: var(--primary); color: white; border: none; padding: 15px; border-radius: 8px; cursor: pointer; font-weight: bold; font-size: 1rem; }
+
+        .chart-container { height: 350px; margin-bottom: 30px; }
+        table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+        th, td { padding: 12px; border-bottom: 1px solid #eee; text-align: center; }
+        th { background: #f8f9fa; }
+        .income-plus { color: var(--success); font-weight: bold; }
+        .income-minus { color: var(--danger); font-weight: bold; }
+        .delete-btn { color: var(--danger); cursor: pointer; border: none; background: none; font-size: 1.2rem; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2 style="text-align:center;">🀄 麻雀収支アナリティクス</h2>
+
+    <div class="view-selector">
+        <button onclick="changeView('monthly')" id="btn-monthly" class="active">月別</button>
+        <button onclick="changeView('yearly')" id="btn-yearly">年別</button>
+        <button onclick="changeView('total')" id="btn-total">通算</button>
+    </div>
+
+    <div class="stats-grid">
+        <div class="stat-card"><div class="stat-label">期間収支</div><div id="stat-income" class="stat-value">¥0</div></div>
+        <div class="stat-card"><div class="stat-label">平均着順</div><div id="stat-avg" class="stat-value">-</div></div>
+        <div class="stat-card"><div class="stat-label">ラス率</div><div id="stat-last" class="stat-value" style="color:var(--danger)">0%</div></div>
+        <div class="stat-card"><div class="stat-label">対局数</div><div id="stat-games" class="stat-value">0</div></div>
+    </div>
+
+    <div class="action-area">
+        <button onclick="exportCSV()" class="csv-btn">📥 スプレッドシート用CSV出力</button>
+    </div>
+
+    <form id="record-form">
+        <div class="form-row">
+            <div style="display:flex; flex-direction:column;"><label>日付</label><input type="date" id="date" required></div>
+            <div style="display:flex; flex-direction:column;"><label>種別</label><select id="type"><option value="4麻">4人麻雀</option><option value="3麻">3人麻雀</option></select></div>
+            <div style="display:flex; flex-direction:column;"><label>点単価</label><input type="number" id="rate" value="50"></div>
+            <div style="display:flex; flex-direction:column;"><label>チップ単価</label><input type="number" id="chip-rate" value="100"></div>
+        </div>
+        <div class="rank-inputs">
+            <div class="rank-box"><label style="font-size:0.7rem;">1位</label><input type="number" id="r1" value="0"></div>
+            <div class="rank-box"><label style="font-size:0.7rem;">2位</label><input type="number" id="r2" value="0"></div>
+            <div class="rank-box"><label style="font-size:0.7rem;">3位</label><input type="number" id="r3" value="0"></div>
+            <div class="rank-box"><label style="font-size:0.7rem;">4位</label><input type="number" id="r4" value="0"></div>
+        </div>
+        <div class="form-row">
+            <div style="display:flex; flex-direction:column;"><label>合計スコア(pt)</label><input type="number" step="0.1" id="score" required></div>
+            <div style="display:flex; flex-direction:column;"><label>チップ(枚)</label><input type="number" id="chips" value="0"></div>
+        </div>
+        <button type="submit" class="save-btn">記録を保存</button>
+    </form>
+
+    <div class="chart-container"><canvas id="mainChart"></canvas></div>
+
+    <div style="overflow-x:auto;">
+        <table>
+            <thead><tr><th id="th-period">期間</th><th>対局数</th><th>平均着順</th><th>スコア</th><th>チップ</th><th>収支</th><th>操作</th></tr></thead>
+            <tbody id="summary-body"></tbody>
+        </table>
+    </div>
+</div>
+
+<script>
+    let rawData = JSON.parse(localStorage.getItem('mahjongDailyLogs')) || [];
+    let currentView = 'monthly';
+    let chart;
+
+    function changeView(view) {
+        currentView = view;
+        document.querySelectorAll('.view-selector button').forEach(b => b.classList.remove('active'));
+        document.getElementById(`btn-${view}`).classList.add('active');
+        document.getElementById('th-period').innerText = (view === 'total') ? '日付' : '期間';
+        updateDisplay();
+    }
+
+    function updateDisplay() {
+        let displayData = [];
+        if (currentView === 'total') {
+            displayData = rawData.map(r => ({ ...r, key: r.date }));
+        } else {
+            const grouped = rawData.reduce((acc, r) => {
+                const date = new Date(r.date);
+                const key = (currentView === 'monthly') 
+                    ? `${date.getFullYear()}-${(date.getMonth()+1).toString().padStart(2,'0')}`
+                    : `${date.getFullYear()}年`;
+                if (!acc[key]) acc[key] = { key, income:0, score:0, chips:0, games:0, rankSum:0, r1:0, last:0 };
+                acc[key].income += r.income; acc[key].score += r.score; acc[key].chips += r.chips;
+                acc[key].games += r.games; acc[key].rankSum += r.rankSum; acc[key].r1 += r.r1;
+                acc[key].last += (r.type === '4麻' ? r.r4 : r.r3);
+                return acc;
+            }, {});
+            displayData = Object.keys(grouped).sort().map(k => grouped[k]);
+        }
+        let tInc=0, tGam=0, tRnk=0, tLst=0;
+        displayData.forEach(d => { tInc+=d.income; tGam+=d.games; tRnk+=d.rankSum; tLst+=d.last; });
+        document.getElementById('stat-income').innerText = `¥${tInc.toLocaleString()}`;
+        document.getElementById('stat-avg').innerText = tGam ? (tRnk/tGam).toFixed(2) : '-';
+        document.getElementById('stat-last').innerText = tGam ? Math.round((tLst/tGam)*100)+'%' : '0%';
+        document.getElementById('stat-games').innerText = tGam + '戦';
+        renderChart(displayData);
+        renderTable(displayData);
+    }
+
+    function renderChart(data) {
+        const ctx = document.getElementById('mainChart').getContext('2d');
+        if (chart) chart.destroy();
+        let cS = 0, cC = 0;
+        const sP = data.map(d => { cS += d.score; return cS.toFixed(1); });
+        const cP = data.map(d => { cC += d.chips; return cC; });
+        chart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: data.map(d => d.key),
+                datasets: [
+                    { label: '累積pt', data: sP, borderColor: '#3498db', yAxisID: 'y1', tension: 0.2, fill: false },
+                    { label: '累積チップ', data: cP, borderColor: '#f1c40f', yAxisID: 'y2', tension: 0.2, fill: false }
+                ]
+            },
+            options: { responsive: true, maintainAspectRatio: false, scales: {
+                y1: { type: 'linear', position: 'left', title: {display:true, text:'pt'} },
+                y2: { type: 'linear', position: 'right', title: {display:true, text:'枚'}, grid:{drawOnChartArea:false} }
+            }}
+        });
+    }
+
+    function renderTable(data) {
+        const body = document.getElementById('summary-body');
+        body.innerHTML = '';
+        data.slice().reverse().forEach((d) => {
+            const idx = rawData.findIndex(r => r.date === d.key && currentView === 'total');
+            const deleteBtn = (currentView === 'total') ? `<button class="delete-btn" onclick="deleteRecord(${idx})">✕</button>` : '';
+            body.innerHTML += `<tr>
+                <td>${d.key}</td><td>${d.games}戦</td>
+                <td>${(d.rankSum/d.games).toFixed(2)}</td>
+                <td>${d.score.toFixed(1)}</td><td>${d.chips}枚</td>
+                <td class="${d.income>=0?'income-plus':'income-minus'}">¥${d.income.toLocaleString()}</td>
+                <td>${deleteBtn}</td>
+            </tr>`;
+        });
+    }
+
+    function exportCSV() {
+        if (rawData.length === 0) return alert("データがありません");
+        let csvContent = "\uFEFF日付,種別,1位,2位,3位,4位,スコア,チップ,収支\n";
+        rawData.forEach(d => {
+            csvContent += `${d.date},${d.type},${d.r1},${d.r2},${d.r3},${d.r4},${d.score},${d.chips},${d.income}\n`;
+        });
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.setAttribute("href", url);
+        link.setAttribute("download", `mahjong_stats_${new Date().toISOString().slice(0,10)}.csv`);
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+    }
+
+    document.getElementById('record-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const r1=parseInt(document.getElementById('r1').value)||0, r2=parseInt(document.getElementById('r2').value)||0,
+              r3=parseInt(document.getElementById('r3').value)||0, r4=parseInt(document.getElementById('r4').value)||0,
+              games = r1+r2+r3+r4;
+        if(games===0) return alert('戦績を入力してください');
+        const sc=parseFloat(document.getElementById('score').value), ch=parseInt(document.getElementById('chips').value),
+              ra=parseFloat(document.getElementById('rate').value), cr=parseFloat(document.getElementById('chip-rate').value);
+        rawData.push({
+            date: document.getElementById('date').value, type: document.getElementById('type').value,
+            r1, r2, r3, r4, games, rankSum: (r1*1+r2*2+r3*3+r4*4), score: sc, chips: ch, income: (sc*ra+ch*cr)
+        });
+        rawData.sort((a,b)=>new Date(a.date)-new Date(b.date));
+        localStorage.setItem('mahjongDailyLogs', JSON.stringify(rawData));
+        updateDisplay();
+        e.target.reset(); document.getElementById('date').valueAsDate = new Date();
+    });
+
+    function deleteRecord(idx) {
+        if(confirm('この日のデータを削除しますか？')) {
+            rawData.splice(idx, 1);
+            localStorage.setItem('mahjongDailyLogs', JSON.stringify(rawData));
+            updateDisplay();
+        }
+    }
+
+    document.getElementById('date').valueAsDate = new Date();
+    updateDisplay();
+</script>
+</body>
+</html>
